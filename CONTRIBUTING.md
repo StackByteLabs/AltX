@@ -1,9 +1,9 @@
 # Contributing to AltX
 
-When reporting a problem, include the AltX and Windows versions, keyboard layout, steps to reproduce it and what you observed. Remove personal data from logs and screenshots.
+AltX v2 is a small, native Windows timer. Keep changes focused. Preserve foreground checks, complete key release, explicit activation and full shutdown. Avoid polling, background services, networking and automatic startup.
 
-Version 1.1.2 uses a fixed Left Alt + X shortcut and a 10-minute repeat interval. Keep changes focused and preserve key release, timer cancellation and shutdown behavior. Avoid adding network dependencies, automatic startup or polling.
+For a bug report, include the AltX and Windows versions, keyboard layout, shortcut, interval, focus state and steps to reproduce the problem. State whether you used a release executable or built from source.
 
-Run the [intercepted integration checks](docs/VERIFICATION.md) before submitting code. The tests work without sending input to a game or another application.
+For code changes, run `scripts/Test.ps1` with Tiny C Compiler for Windows x64. The hidden test intercepts keyboard injection. See [verification](docs/VERIFICATION.md).
 
-Contributions are covered by the [MIT license](LICENSE).
+Contributions are made under the project's [MIT License](LICENSE).

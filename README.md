@@ -1,41 +1,50 @@
-# AltX v1.1.2
+# AltX Anti-AFK
 
-**StackByteLabs** · Fixed keyboard timer for Windows x64
+A portable keyboard timer for Windows. Choose the original helmet wipe or record your own shortcut in **AltX v2**.
 
-AltX presses **Left Alt + X** after a 10-second delay and repeats every 10 minutes. Both the shortcut and interval are fixed in this version.
+| Windows 10 or 11, 64-bit | What it does |
+| --- | --- |
+| [**Download v2**](https://github.com/StackByteLabs/AltX/releases/download/v2/AltX-windows-x64.zip) | Record one, two or three keys together. Set a repeat interval in hours, minutes and seconds. Skips a press if Star Citizen is out of focus. |
+| [**Download v1**](https://github.com/StackByteLabs/AltX/releases/download/v1.1.2/AltX-windows-x64.zip) | The original v1.1.2. Two buttons, **Left Alt + X** every ten minutes. If you switch windows, the shortcut can go to another app. |
 
-**Star Citizen account risk.** Section IV of the [RSI Terms of Service](https://robertsspaceindustries.com/en/tos) prohibits using or distributing automation and macro software in connection with RSI services. Using AltX in Star Citizen could result in suspension or loss of account access. Use it only where automation is permitted. The tests for this release do not establish game compatibility or protection against an inactivity timeout.
+Both versions wait **ten seconds** after activation before the first press. Extract each ZIP into its own folder and run only one version at a time. [v2 release and checksums](https://github.com/StackByteLabs/AltX/releases/tag/v2) · [v1 release and checksums](https://github.com/StackByteLabs/AltX/releases/tag/v1.1.2)
 
-## Download v1.1.2
+> **Account risk**
+> [RSI's Rules of Conduct, section IV](https://robertsspaceindustries.com/en/tos) prohibit using or distributing macro software. Automated key presses may put your account at risk. AltX is an independent project with no CIG approval. Use it only where you have permission.
 
-- [Windows x64 ZIP](https://github.com/StackByteLabs/AltX/releases/download/v1.1.2/AltX-windows-x64.zip) includes the portable app and instructions.
-- [Source ZIP](https://github.com/StackByteLabs/AltX/releases/download/v1.1.2/AltX-source.zip) includes the code, resources and build scripts.
-- [SHA-256 checksums](https://github.com/StackByteLabs/AltX/releases/download/v1.1.2/SHA256SUMS.txt) let you verify either ZIP.
+## Set up v2
 
-The executable is unsigned. To check a download, run `Get-FileHash .\AltX-windows-x64.zip -Algorithm SHA256` in PowerShell and compare the result with the matching line in `SHA256SUMS.txt`.
+The gold **v2** icon distinguishes this version from the original blue **X**.
 
-## Start and stop
+1. Choose **Extract All** and open **AltXTimer.exe**. The timer starts stopped.
+2. Select **Record keys**. Hold one to three keys together and release. Press **Esc** during recording to keep the previous shortcut.
+3. Enter the repeat interval, from **00:00:01** to **99:59:59**. Hours run from 00 to 99. Minutes and seconds each run from 00 to 59.
+4. **Activate** saves your settings and minimizes the window. The first press is due ten seconds later. Each subsequent press is due after the interval you chose.
+5. Restore AltX from the taskbar and select **Deactivate** to stop and exit. Closing the window or pressing **Esc** outside recording also exits.
 
-1. Extract the Windows ZIP into a folder you want to keep. Open `AltXTimer.exe`. The timer starts stopped.
-2. Click **Activate**. AltX minimizes. Focus the intended application within 10 seconds.
-3. Keep that application in focus. AltX sends the first shortcut after 10 seconds, then repeats every 10 minutes.
-4. To stop, restore AltX from the taskbar and click **Deactivate**. This closes the program. Closing the window or pressing **Esc** while AltX has focus also stops it.
+For a **salute every five minutes**, use the keybind you already assigned to Salute in Star Citizen. If that is **Shift + Ctrl + A**, press those three keys together in the recorder and set **00:05:00**. AltX sends keys. It does not assign an action or change game settings.
 
-**Any foreground application can receive the shortcut.** Version 1.1.2 does not check the application's name. Switching windows can send the shortcut to a browser, editor or other program. Stop the timer before switching tasks.
+**Restore defaults** brings back **Left Alt + X** every ten minutes. Select **Activate** to save. v2 stores only the interval and chosen keys in `AltX-v2.ini` beside the executable. If the folder is read-only, you can still run the timer for one session.
 
-AltX skips a press if its own window is in focus or you are holding Alt, Ctrl, Shift, a Windows key or X. It tries again at the next interval. Some applications reject simulated input.
+## Keyboard and focus
 
-Only one AltX window runs at a time. Opening AltX again restores the existing window, even if you launched a different version. Close the running version before switching.
+- Record letters, numbers, function keys, common punctuation, navigation keys, numpad keys and left or right modifiers. Press modifiers first. AltX releases keys in reverse order.
+- Esc cancels recording. Windows keys, some system shortcuts such as Alt + F4, and mouse buttons are unavailable. Choose a binding that does not trigger a system or overlay shortcut.
+- Keep Star Citizen in the foreground with keyboard focus. v2 checks for `StarCitizen.exe` before each press. A missing game, unrecognized window, held modifier or held bound key skips that press. The next attempt is at the next interval. Missed presses never queue.
+- Windows delivers [keyboard input](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) to the foreground. Focus can change while input is being sent. Neither version can distinguish gameplay from in-game chat or menus. Deactivate before switching tasks. Windows or a game can reject simulated input.
 
-## Build and test
+## Build and verification
 
-Use Tiny C Compiler 0.9.27 for Windows x64. Open PowerShell in the extracted source directory and substitute your compiler path.
+No installer, extra runtime, network connection or administrator access is required. The Windows executable is unsigned. v2 has [automated Windows tests](docs/VERIFICATION.md). Its behavior inside the game has not been verified.
+
+To build from source, install Tiny C Compiler 0.9.27 for Windows x64. From the repository root, run these commands with your compiler path.
 
 ```powershell
 .\scripts\Build.ps1 -TccPath 'C:\Tools\tcc\tcc.exe'
 .\scripts\Test.ps1 -TccPath 'C:\Tools\tcc\tcc.exe'
+.\scripts\Package.ps1 -TccPath 'C:\Tools\tcc\tcc.exe'
 ```
 
-The [integration test](docs/VERIFICATION.md) uses real timers in a hidden window and intercepts all keyboard output. The full run takes just over 10 minutes. The included [Windows resources](assets/README.md) are ready to link.
+[Report an issue](https://github.com/StackByteLabs/AltX/issues/new) with your version, keyboard layout, interval and steps to reproduce it.
 
-Copyright (c) 2026 StackByteLabs. [MIT license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.txt).
+Copyright (c) 2026 StackByteLabs. Released under the [MIT License](LICENSE).

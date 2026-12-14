@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 StackByteLabs.
 
-Run with Python 3 and Pillow: python generate-assets.py
+Run with Python 3: python generate-assets.py
 All output is placed beside this script. The .res uses RESOURCEHEADER layout.
 The x64 COFF .o wraps a PE resource tree for direct linking with Windows TCC.
 
@@ -13,19 +13,15 @@ https://learn.microsoft.com/en-us/windows/win32/debug/pe-format
 https://learn.microsoft.com/en-us/windows/win32/menurc/versioninfo-resource
 """
 
-from io import BytesIO
 from pathlib import Path
-import os
 import struct
 import xml.etree.ElementTree as ET
 
-from PIL import Image, ImageDraw, ImageFont
 
 
 ROOT = Path(__file__).resolve().parent
-SIZES = (16, 24, 32, 48, 64, 128, 256)
-FONT_PATH = Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts/segoeuib.ttf"
-VERSION = (1, 1, 2, 0)
+SIZES = (16,20,24,28,30,32,36,40,44,48,60,64,72,80,96,128,256)
+VERSION = (2, 0, 0, 0)
 VERSION_TEXT = ".".join(map(str, VERSION))
 VERSION_STRINGS = {
     "CompanyName": "StackByteLabs",
@@ -37,9 +33,9 @@ VERSION_STRINGS = {
     "ProductName": "AltX Anti-AFK",
     "ProductVersion": VERSION_TEXT,
 }
-MANIFEST = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+MANIFEST = f'''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="AltX.Timer.App" version="1.1.2.0" processorArchitecture="*" />
+  <assemblyIdentity type="win32" name="AltX.Timer.App" version="{VERSION_TEXT}" processorArchitecture="*" />
   <description>AltX Anti-AFK</description>
   <dependency>
     <dependentAssembly>
@@ -60,52 +56,26 @@ MANIFEST = '''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   </application>
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>
-      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}" />
+      <supportedOS Id="{{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}}" />
     </application>
   </compatibility>
 </assembly>
 '''
 
 
-def centered_text(draw, text, font, center_x, top, fill):
-    box = draw.textbbox((0, 0), text, font=font)
-    width = box[2] - box[0]
-    draw.text((center_x - width / 2 - box[0], top - box[1]), text, font=font, fill=fill)
-
-
-def draw_icon(size):
-    # Each size is drawn independently at 4x resolution so small taskbar images
-    # have appropriate lettering instead of an indiscriminately shrunken image.
-    scale = 4
-    n = size * scale
-    out = Image.new("RGBA", (n, n), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(out)
-    inset = max(1, size * .035) * scale
-    draw.rounded_rectangle(
-        (inset, inset, n - inset - 1, n - inset - 1),
-        radius=size * .19 * scale,
-        fill=(18, 29, 48, 255),
-        outline=(58, 78, 102, 255),
-        width=max(scale, round(size * .028 * scale)),
-    )
-    # The short light line reads as the raised face of a keyboard key.
-    line_y = size * .86 * scale
-    draw.rounded_rectangle(
-        (size * .25 * scale, line_y, size * .75 * scale, line_y + max(1, size * .025) * scale),
-        radius=scale,
-        fill=(45, 62, 85, 255),
-    )
-    alt_font = ImageFont.truetype(str(FONT_PATH), round(size * .28 * scale))
-    x_font = ImageFont.truetype(str(FONT_PATH), round(size * .44 * scale))
-    centered_text(draw, "ALT", alt_font, n / 2, size * .15 * scale, (244, 248, 253, 255))
-    centered_text(draw, "X", x_font, n / 2, size * .43 * scale, (45, 211, 229, 255))
-    return out.resize((size, size), Image.Resampling.LANCZOS)
-
-
-def png_bytes(img):
-    stream = BytesIO()
-    img.save(stream, format="PNG", optimize=True)
-    return stream.getvalue()
+def read_icons(path):
+    """Load the original PNG payloads without resizing small taskbar glyphs."""
+    raw = path.read_bytes()
+    assert struct.unpack_from("<HHH", raw, 0) == (0, 1, len(SIZES))
+    images = []
+    for i, size in enumerate(SIZES):
+        w, h, _, _, planes, bits, length, offset = struct.unpack_from("<BBBBHHII", raw, 6 + 16 * i)
+        assert (w or 256, h or 256, planes, bits) == (size, size, 1, 32)
+        data = raw[offset:offset+length]
+        assert len(data) == length and data[:8] == bytes.fromhex("89504e470d0a1a0a")
+        assert struct.unpack_from(">II", data, 16) == (size, size)
+        images.append((size, data))
+    return images
 
 
 def ordinal(value):
@@ -306,30 +276,19 @@ def build_coff(images, manifest, versioninfo):
 
 def main():
     ROOT.mkdir(parents=True, exist_ok=True)
-    images = [(size, png_bytes(draw_icon(size))) for size in SIZES]
+    images = read_icons(ROOT / "AltXTimer.ico")
     ico = build_ico(images)
     manifest = MANIFEST.encode("utf-8")
     versioninfo = build_versioninfo()
     res = build_res(images, manifest, versioninfo)
     coff = build_coff(images, manifest, versioninfo)
     verify_res(res, images, manifest, versioninfo)
-    (ROOT / "AltXTimer.ico").write_bytes(ico)
+    assert (ROOT / "AltXTimer.ico").read_bytes() == ico
     (ROOT / "AltXTimer.manifest").write_bytes(manifest)
     (ROOT / "AltXTimer.res").write_bytes(res)
     (ROOT / "AltXTimer.o").write_bytes(coff)
-    (ROOT / "AltXTimer.rc").write_text(build_rc(), encoding="utf-8")
-    # A preview file is only for visual verification and is not linked.
-    preview = Image.new("RGB", (660, 300), (236, 239, 244))
-    pd = ImageDraw.Draw(preview)
-    label_font = ImageFont.truetype(str(FONT_PATH), 12)
-    x = 12
-    for size in (16, 24, 32, 48, 64, 128, 256):
-        image = draw_icon(size)
-        preview.paste(image, (x, 28), image)
-        pd.text((x, 8), str(size), font=label_font, fill=(18, 29, 48))
-        x += size + 8
-    preview.save(ROOT / "icon-preview.png")
-    print(f"Created {len(images)} icon sizes: {', '.join(map(str, SIZES))}")
+    (ROOT / "AltXTimer.rc").write_bytes(build_rc().encode("utf-8"))
+    print(f"Packed {len(images)} icon sizes: {', '.join(map(str, SIZES))}")
     print(f"ICO: {len(ico):,} bytes; RES: {len(res):,} bytes; COFF: {len(coff):,} bytes")
     print("Verified icon, manifest, version-information payload and resource alignment.")
 

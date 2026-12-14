@@ -3,204 +3,270 @@
 #define _UNICODE
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "Settings.h"
 
 #ifndef MAPVK_VK_TO_VSC
 #define MAPVK_VK_TO_VSC 0
 #endif
-
 #define APP_CLASS L"AltXTimer.MainWindow.1"
 #define APP_NAME L"AltX Anti-AFK"
-#define APP_VERSION L"v1.1.2"
+#define APP_VERSION L"v2"
 #define ID_ACTIVATE 101
 #define ID_DEACTIVATE 102
+#define ID_RECORD 103
+#define ID_RESET 104
+#define ID_HOURS 105
+#define ID_MINUTES 106
+#define ID_SECONDS 107
+#define ID_HEADER 201
+#define ID_VERSION 202
+#define ID_MUTED 203
+#define ID_KEY_LABEL 204
+#define ID_READOUT 205
+#define ID_TIME_LABEL 206
+#define ID_UNIT 207
 #define TIMER_START 1
 #define TIMER_REPEAT 2
-#define REPEAT_MS 600000U
 #define START_MS 10000U
 #define INPUT_TAG ((ULONG_PTR)0x41585431)
-#define ID_HEADER_TAG 201
-#define ID_VERSION 202
-#define ID_KEY_LABEL 203
-#define ID_KEY_READOUT 204
-#define ID_INTERVAL_LABEL 205
-#define ID_INTERVAL 206
-#define ID_FOOTER 207
-#define ID_CREDIT 208
 
 #define COLOR_SPACE RGB(8, 14, 25)
 #define COLOR_PANEL RGB(16, 29, 46)
 #define COLOR_CYAN RGB(67, 199, 255)
 #define COLOR_TEXT RGB(234, 245, 255)
-#define COLOR_MUTED RGB(139, 167, 191)
-#define COLOR_BORDER RGB(31, 67, 92)
+#define COLOR_MUTED RGB(155, 181, 203)
+#define COLOR_BORDER RGB(37, 71, 96)
+#define READY L"First press after 10 seconds. Keep Star Citizen focused."
 
 static HWND mainWindow, activateButton, deactivateButton, statusLabel;
-static HFONT bodyFont, headingFont, monoFont, keyFont, fineFont, buttonFont;
+static HWND recordButton, resetButton, keyReadout, hoursEdit, minutesEdit, secondsEdit;
+static HFONT bodyFont, headingFont, monoFont, keyFont, chordFont, fineFont, buttonFont;
 static HBRUSH background, panelBrush, activateBrush, pressedBrush, disabledBrush;
 static HPEN borderPen, accentPen, mutedPen;
 static HICON largeIcon, smallIcon;
-static BOOL active;
+static BOOL active, recording, starting;
 
 static void StopTimer(void)
 {
-    /* A cancelled timer may still have a queued message. Clear this first. */
-    active = FALSE;
+    active = starting = FALSE;
     KillTimer(mainWindow, TIMER_START);
     KillTimer(mainWindow, TIMER_REPEAT);
 }
 
 static void SetStatus(const WCHAR *message)
 {
-    RECT indicator = {23, 204, 44, 240};
     SetWindowTextW(statusLabel, message);
-    InvalidateRect(mainWindow, &indicator, FALSE);
+}
+
+static void LockControls(void)
+{
+    BOOL edit = !active && !recording;
+    EnableWindow(activateButton, edit);
+    EnableWindow(resetButton, edit);
+    EnableWindow(recordButton, !active);
+    EnableWindow(hoursEdit, edit);
+    EnableWindow(minutesEdit, edit);
+    EnableWindow(secondsEdit, edit);
+    SetWindowTextW(deactivateButton, active ? L"Deactivate" : L"Close");
+    SetWindowTextW(recordButton, recording ? L"Cancel" : L"Record keys");
+    InvalidateRect(mainWindow, NULL, FALSE);
 }
 
 static void ShowFailure(const WCHAR *message)
 {
     StopTimer();
-    SetWindowTextW(mainWindow, APP_NAME);
-    EnableWindow(activateButton, TRUE);
-    SetStatus(message);
+    SetWindowTextW(mainWindow, APP_NAME L" " APP_VERSION);
+    LockControls();
     ShowWindow(mainWindow, SW_RESTORE);
+    SetStatus(message);
 }
 
-static BOOL KeyIsDown(int key)
+#include "Keyboard.h"
+
+static BOOL ReadPart(HWND edit, UINT max, UINT *out)
 {
-    return (GetAsyncKeyState(key) & 0x8000) != 0;
+    WCHAR text[4];
+    const WCHAR *p = text;
+    int len = GetWindowTextW(edit, text, 4);
+    return len > 0 && len <= 2 && Number(&p, out, 0) && *out <= max;
 }
 
-static void KeyInput(INPUT *input, WORD scan, BOOL release)
+static BOOL ReadInterval(UINT *seconds)
 {
-    ZeroMemory(input, sizeof(*input));
-    input->type = INPUT_KEYBOARD;
-    input->ki.wScan = scan;
-    input->ki.dwFlags = KEYEVENTF_SCANCODE | (release ? KEYEVENTF_KEYUP : 0);
-    input->ki.dwExtraInfo = INPUT_TAG;
+    UINT h, m, s;
+    if (!ReadPart(hoursEdit, 99, &h) || !ReadPart(minutesEdit, 59, &m) ||
+        !ReadPart(secondsEdit, 59, &s)) return FALSE;
+    *seconds = h * 3600 + m * 60 + s;
+    return *seconds != 0;
 }
 
-static void PressCombo(void)
+static void DisplayKeys(const Settings *binding)
 {
-    HWND foreground;
-    DWORD processId = 0, threadId;
-    HKL layout;
-    WORD altScan, xScan;
-    INPUT events[4], cleanup[2];
-    UINT sent, cleanupCount = 0;
+    WCHAR label[112] = {0}, name[32];
+    int i, len;
+    for (i = 0; i < binding->count; ++i) {
+        if (i) lstrcatW(label, L" + ");
+        KeyName(binding->keys[i], name);
+        lstrcatW(label, name);
+    }
+    if (!binding->count) lstrcpyW(label, L"Press 1 to 3 keys together");
+    len = lstrlenW(label);
+    SendMessageW(keyReadout, WM_SETFONT, (WPARAM)(len > 33 ? fineFont :
+        len > 28 ? buttonFont : len > 16 ? chordFont : keyFont), FALSE);
+    SetWindowTextW(keyReadout, label);
+}
 
-    if (!active) return;
-    foreground = GetForegroundWindow();
-    if (!foreground) {
-        SetStatus(L"Active: waiting for an unlocked desktop.");
-        return;
-    }
-    threadId = GetWindowThreadProcessId(foreground, &processId);
-    if (!threadId) {
-        SetStatus(L"Active: waiting for your app.");
-        return;
-    }
-    if (processId == GetCurrentProcessId()) {
-        SetStatus(L"Active: select your app for the next press.");
-        return;
-    }
-    /* Never change keys the user is holding or add unwanted modifiers. */
-    if (KeyIsDown(VK_MENU) || KeyIsDown(VK_CONTROL) || KeyIsDown(VK_SHIFT) ||
-        KeyIsDown(VK_LWIN) || KeyIsDown(VK_RWIN) || KeyIsDown('X')) {
-        SetStatus(L"Active: held keys skipped this press.");
-        return;
-    }
+static void WritePart(HWND edit, UINT value)
+{
+    WCHAR text[12];
+    wsprintfW(text, L"%02u", value);
+    SetWindowTextW(edit, text);
+}
 
-    layout = GetKeyboardLayout(threadId);
-    altScan = (WORD)MapVirtualKeyExW(VK_LMENU, MAPVK_VK_TO_VSC, layout);
-    xScan = (WORD)MapVirtualKeyExW('X', MAPVK_VK_TO_VSC, layout);
-    if (!altScan || !xScan) {
-        ShowFailure(L"Unable to map Left Alt + X. Try Activate again.");
+static void RenderSettings(void)
+{
+    DisplayKeys(&settings);
+    WritePart(hoursEdit, settings.seconds / 3600);
+    WritePart(minutesEdit, (settings.seconds / 60) % 60);
+    WritePart(secondsEdit, settings.seconds % 60);
+}
+
+static void FinishRecording(const WCHAR *status)
+{
+    recording = FALSE;
+    DisplayKeys(&settings);
+    LockControls();
+    SetStatus(status);
+}
+
+/* Only consume keyboard messages addressed to this app during an explicit
+   capture. Commit on the first release so a sequence cannot become a chord. */
+static BOOL HandleRecording(UINT message, WPARAM wParam, LPARAM lParam)
+{
+    static LONG leftCtrlTime;
+    UINT key;
+    BOOL up = message == WM_KEYUP || message == WM_SYSKEYUP;
+    if (!recording || (!up && message != WM_KEYDOWN && message != WM_SYSKEYDOWN))
+        return FALSE;
+    key = RecordedKey((UINT)wParam, lParam);
+    if (up) {
+        if (ContainsKey(&pending, key)) {
+            settings = pending;
+            FinishRecording(READY);
+        }
+        return TRUE;
+    }
+    if (key == VK_ESCAPE) {
+        FinishRecording(L"Recording cancelled. Your shortcut is unchanged.");
+        return TRUE;
+    }
+    if ((lParam & (1L << 30)) || ContainsKey(&pending, key)) return TRUE;
+    /* On AltGr layouts Windows prefixes Right Alt with a synthetic
+       Left Ctrl down in the same keyboard message time slot. */
+    if (key == VK_LCONTROL) leftCtrlTime = GetMessageTime();
+    if (key == VK_RMENU && pending.count && pending.keys[pending.count - 1] == VK_LCONTROL &&
+        leftCtrlTime == GetMessageTime())
+        --pending.count;
+    if (pending.count == MAX_KEYS) {
+        FinishRecording(L"Use up to three keys. Your shortcut is unchanged.");
+        return TRUE;
+    }
+    pending.keys[pending.count++] = key;
+    if (!ValidSettings(&pending)) {
+        FinishRecording(L"Unsupported shortcut. Record a different combination.");
+        return TRUE;
+    }
+    DisplayKeys(&pending);
+    SetStatus(L"Release to save this shortcut, or press Esc to cancel.");
+    return TRUE;
+}
+
+static void ActivateTimer(void)
+{
+    UINT interval;
+    if (active || recording) return;
+    if (!ReadInterval(&interval)) {
+        SetStatus(L"Enter 00 to 99 hours and 00 to 59 minutes and seconds. Use at least 1 second.");
         return;
     }
-
-    KeyInput(&events[0], altScan, FALSE);
-    KeyInput(&events[1], xScan, FALSE);
-    KeyInput(&events[2], xScan, TRUE);
-    KeyInput(&events[3], altScan, TRUE);
-    sent = SendInput(4, events, sizeof(INPUT));
-    if (sent != 4) {
-        /* Release only keys this batch pressed but could not release. */
-        if (sent >= 2 && sent < 3)
-            KeyInput(&cleanup[cleanupCount++], xScan, TRUE);
-        if (sent >= 1 && sent < 4)
-            KeyInput(&cleanup[cleanupCount++], altScan, TRUE);
-        if (cleanupCount && SendInput(cleanupCount, cleanup, sizeof(INPUT)) != cleanupCount) {
-            ShowFailure(L"Tap Left Alt and X to release them, then retry.");
+    settings.seconds = interval;
+    if (!ValidSettings(&settings)) {
+        SetStatus(L"Record one to three supported keys.");
+        return;
+    }
+    RenderSettings();
+    if (!SaveSettings()) {
+        /* Read-only folders must not silently prevent the timer from working. */
+        static BOOL acknowledged;
+        if (!acknowledged) {
+            acknowledged = TRUE;
+            SetStatus(L"Cannot save in this folder. Click Activate again to run once.");
             return;
         }
-        ShowFailure(L"Input blocked. Check your app, then Activate.");
+    }
+    active = starting = TRUE;
+    if (!SetTimer(mainWindow, TIMER_START, START_MS, NULL)) {
+        ShowFailure(L"Could not start the timer. Try again.");
         return;
     }
-    SetStatus(L"Active: Left Alt + X every 10 minutes.");
+    LockControls();
+    SetWindowTextW(mainWindow, APP_NAME L" " APP_VERSION L" - Active");
+    SetStatus(L"Active. First press in 10 seconds. Focus Star Citizen.");
+    SetFocus(deactivateButton);
+    ShowWindow(mainWindow, SW_MINIMIZE);
 }
 
 static HWND AddControl(HWND parent, const WCHAR *className, const WCHAR *text,
-                       DWORD style, int x, int y, int w, int h, int id,
-                       HFONT font)
+                       DWORD style, int x, int y, int w, int h, int id, HFONT font)
 {
     HWND control = CreateWindowExW(0, className, text, WS_CHILD | WS_VISIBLE | style,
-        x, y, w, h, parent, (HMENU)(INT_PTR)id,
-        GetModuleHandleW(NULL), NULL);
+        x, y, w, h, parent, (HMENU)(INT_PTR)id, GetModuleHandleW(NULL), NULL);
     SendMessageW(control, WM_SETFONT, (WPARAM)font, TRUE);
     return control;
 }
 
-static void DrawPanel(HDC dc, int left, int top, int right, int bottom)
+static HWND AddTime(HWND window, int x, int id, const WCHAR *unit)
 {
-    RECT panel = {left, top, right, bottom};
-    FillRect(dc, &panel, panelBrush);
-    SelectObject(dc, borderPen);
-    SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-    Rectangle(dc, left, top, right, bottom);
+    HWND edit;
+    AddControl(window, L"STATIC", unit, SS_NOPREFIX, x + 72, 235, 44, 21, ID_UNIT, bodyFont);
+    edit = AddControl(window, L"EDIT", L"00", ES_NUMBER | ES_CENTER | WS_TABSTOP,
+        x, 229, 60, 30, id, keyFont);
+    SendMessageW(edit, EM_SETLIMITTEXT, 2, 0);
+    return edit;
 }
 
-static void PaintInterface(HWND window)
+static void DrawBox(HDC dc, HBRUSH fill, HPEN pen, int x, int y, int w, int h)
 {
-    PAINTSTRUCT paint;
-    RECT client;
-    HDC dc = BeginPaint(window, &paint);
+    SelectObject(dc, pen);
+    SelectObject(dc, fill);
+    Rectangle(dc, x, y, x + w, y + h);
+}
+
+static void DrawField(HDC dc, HWND edit, int x)
+{
+    DrawBox(dc, background, edit == GetFocus() ? accentPen : mutedPen, x - 1, 221, 62, 42);
+}
+
+static void PaintInterface(HWND window, HDC dc)
+{
     int saved = SaveDC(dc);
-    POINT corner[3] = {{22, 8}, {12, 8}, {12, 18}};
+    RECT client;
     GetClientRect(window, &client);
     FillRect(dc, &client, background);
-
-    SelectObject(dc, accentPen);
-    Polyline(dc, corner, 3);
-    MoveToEx(dc, 22, 92, NULL);
-    LineTo(dc, 96, 92);
+    DrawBox(dc, panelBrush, borderPen, 22, 87, 460, 193);
     SelectObject(dc, borderPen);
-    LineTo(dc, 418, 92);
-
-    DrawPanel(dc, 22, 111, 418, 188);
+    MoveToEx(dc, 41, 183, NULL);
+    LineTo(dc, 463, 183);
     SelectObject(dc, accentPen);
-    MoveToEx(dc, 22, 123, NULL);
-    LineTo(dc, 22, 175);
-    SelectObject(dc, borderPen);
-    MoveToEx(dc, 291, 124, NULL);
-    LineTo(dc, 291, 175);
-    DrawPanel(dc, 22, 203, 418, 241);
-
-    /* Static space marks and the status indicator never schedule redraws. */
-    SetPixelV(dc, 429, 112, COLOR_BORDER);
-    SetPixelV(dc, 9, 196, COLOR_BORDER);
-    SelectObject(dc, mutedPen);
-    MoveToEx(dc, 426, 305, NULL);
-    LineTo(dc, 434, 305);
-    MoveToEx(dc, 430, 301, NULL);
-    LineTo(dc, 430, 309);
-    SelectObject(dc, active ? accentPen : mutedPen);
-    MoveToEx(dc, 34, 218, NULL);
-    LineTo(dc, 38, 222);
-    LineTo(dc, 34, 226);
-    LineTo(dc, 30, 222);
-    LineTo(dc, 34, 218);
+    MoveToEx(dc, 22, 99, NULL);
+    LineTo(dc, 22, 171);
+    DrawField(dc, hoursEdit, 42);
+    DrawField(dc, minutesEdit, 175);
+    DrawField(dc, secondsEdit, 320);
+    DrawBox(dc, activateBrush, borderPen, 429, 31, 53, 32);
+    DrawBox(dc, active || recording ? activateBrush : panelBrush,
+        active || recording ? accentPen : mutedPen, 23, 300, 10, 10);
     RestoreDC(dc, saved);
-    EndPaint(window, &paint);
 }
 
 static LRESULT DrawButton(const DRAWITEMSTRUCT *item)
@@ -208,32 +274,106 @@ static LRESULT DrawButton(const DRAWITEMSTRUCT *item)
     HDC dc = item->hDC;
     RECT bounds = item->rcItem, textBounds = item->rcItem;
     BOOL primary = item->CtlID == ID_ACTIVATE;
+    BOOL reset = item->CtlID == ID_RESET;
     BOOL disabled = (item->itemState & ODS_DISABLED) != 0;
     BOOL pressed = (item->itemState & ODS_SELECTED) != 0;
     BOOL focused = (item->itemState & ODS_FOCUS) != 0;
-    HBRUSH fill = disabled ? disabledBrush :
+    HBRUSH fill = reset ? background : disabled ? disabledBrush :
         (pressed ? pressedBrush : (primary ? activateBrush : panelBrush));
     WCHAR label[32];
     int saved = SaveDC(dc);
-
     FillRect(dc, &bounds, fill);
     SelectObject(dc, disabled ? borderPen : (primary || focused ? accentPen : mutedPen));
     SelectObject(dc, GetStockObject(HOLLOW_BRUSH));
-    Rectangle(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
-    if (focused && !disabled) {
+    if (!reset) Rectangle(dc, bounds.left, bounds.top, bounds.right, bounds.bottom);
+    if (focused && !disabled && !(item->itemState & ODS_NOFOCUSRECT)) {
         RECT focus = bounds;
         InflateRect(&focus, -4, -4);
-        Rectangle(dc, focus.left, focus.top, focus.right, focus.bottom);
+        DrawFocusRect(dc, &focus);
     }
     if (pressed) OffsetRect(&textBounds, 1, 1);
     GetWindowTextW(item->hwndItem, label, 32);
-    SelectObject(dc, buttonFont);
+    SelectObject(dc, reset ? fineFont : buttonFont);
     SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, disabled ? RGB(91, 118, 139) : COLOR_TEXT);
+    SetTextColor(dc, disabled ? RGB(106, 130, 149) :
+        reset ? COLOR_CYAN : (primary && !pressed ? COLOR_SPACE : COLOR_TEXT));
     DrawTextW(dc, label, -1, &textBounds,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        (reset ? DT_LEFT : DT_CENTER) | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     RestoreDC(dc, saved);
     return TRUE;
+}
+
+static BOOL CreateControls(HWND window)
+{
+    BOOL loaded = LoadSettings();
+    mainWindow = window;
+    AddControl(window, L"STATIC", L"STAR CITIZEN  /  KEY TIMER", SS_NOPREFIX,
+        22, 17, 350, 16, ID_HEADER, monoFont);
+    AddControl(window, L"STATIC", APP_NAME, SS_NOPREFIX, 21, 33, 373, 42, 0, headingFont);
+    AddControl(window, L"STATIC", APP_VERSION, SS_CENTER | SS_NOPREFIX,
+        431, 36, 49, 23, ID_VERSION, buttonFont);
+    AddControl(window, L"STATIC", L"SHORTCUT", SS_NOPREFIX,
+        41, 104, 210, 16, ID_KEY_LABEL, monoFont);
+    keyReadout = AddControl(window, L"STATIC", L"", SS_NOPREFIX | SS_CENTERIMAGE | SS_ENDELLIPSIS,
+        40, 125, 287, 42, ID_READOUT, keyFont);
+    recordButton = AddControl(window, L"BUTTON", L"Record keys", WS_TABSTOP | BS_OWNERDRAW,
+        338, 121, 124, 42, ID_RECORD, buttonFont);
+    AddControl(window, L"STATIC", L"REPEAT EVERY", SS_NOPREFIX,
+        41, 197, 200, 17, ID_TIME_LABEL, monoFont);
+    hoursEdit = AddTime(window, 42, ID_HOURS, L"hours");
+    minutesEdit = AddTime(window, 175, ID_MINUTES, L"min");
+    secondsEdit = AddTime(window, 320, ID_SECONDS, L"sec");
+    statusLabel = AddControl(window, L"STATIC", READY, SS_NOPREFIX,
+        43, 295, 440, 39, 0, bodyFont);
+    activateButton = AddControl(window, L"BUTTON", L"Activate", WS_TABSTOP | BS_OWNERDRAW,
+        22, 343, 268, 46, ID_ACTIVATE, buttonFont);
+    deactivateButton = AddControl(window, L"BUTTON", L"Close", WS_TABSTOP | BS_OWNERDRAW,
+        304, 343, 178, 46, ID_DEACTIVATE, buttonFont);
+    resetButton = AddControl(window, L"BUTTON", L"Restore defaults", WS_TABSTOP | BS_OWNERDRAW,
+        22, 398, 110, 26, ID_RESET, fineFont);
+    AddControl(window, L"STATIC", L"Custom timer", SS_RIGHT | SS_NOPREFIX,
+        290, 402, 192, 22, ID_MUTED, fineFont);
+    if (!hoursEdit || !minutesEdit || !secondsEdit || !activateButton || !deactivateButton ||
+        !resetButton || !recordButton || !keyReadout || !statusLabel) return FALSE;
+    RenderSettings();
+    if (!loaded) SetStatus(L"Invalid saved settings. Restored Left Alt + X every 10 minutes.");
+    SetFocus(activateButton);
+    return TRUE;
+}
+
+static LRESULT Command(HWND window, int id, int event)
+{
+    if (id >= ID_HOURS && id <= ID_SECONDS) {
+        if (event == EN_SETFOCUS || event == EN_KILLFOCUS) {
+            if (event == EN_SETFOCUS)
+                PostMessageW(GetDlgItem(window, id), EM_SETSEL, 0, -1);
+            InvalidateRect(window, NULL, FALSE);
+        }
+        return 0;
+    }
+    if (event != BN_CLICKED) return 0;
+    if (id == ID_DEACTIVATE) {
+        SendMessageW(window, WM_CLOSE, 0, 0);
+    } else if (id == ID_ACTIVATE) {
+        ActivateTimer();
+    } else if (id == ID_RESET && !active && !recording) {
+        settings = defaults;
+        RenderSettings();
+        SetStatus(READY);
+    } else if (id == ID_RECORD && !active) {
+        if (recording) {
+            FinishRecording(L"Recording cancelled. Your shortcut is unchanged.");
+        } else {
+            recording = TRUE;
+            ZeroMemory(&pending, sizeof(pending));
+            pending.seconds = settings.seconds;
+            SetFocus(recordButton);
+            LockControls();
+            DisplayKeys(&pending);
+            SetStatus(L"Hold the keys together, then release. Esc cancels.");
+        }
+    }
+    return 0;
 }
 
 static void ApplyDarkFrame(HWND window)
@@ -250,60 +390,25 @@ static void ApplyDarkFrame(HWND window)
     FreeLibrary(library);
 }
 
-static LRESULT CALLBACK WindowProc(HWND window, UINT message,
-                                   WPARAM wParam, LPARAM lParam)
+static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message) {
     case WM_CREATE:
-        mainWindow = window;
-        AddControl(window, L"STATIC", L"SESSION UTILITY", SS_NOPREFIX,
-            22, 16, 300, 16, ID_HEADER_TAG, monoFont);
-        AddControl(window, L"STATIC", APP_NAME, SS_NOPREFIX,
-            22, 38, 305, 36, 0, headingFont);
-        AddControl(window, L"STATIC", APP_VERSION, SS_RIGHT | SS_NOPREFIX,
-            346, 49, 72, 18, ID_VERSION, monoFont);
-        AddControl(window, L"STATIC", L"KEY COMBINATION", SS_NOPREFIX,
-            40, 124, 235, 16, ID_KEY_LABEL, monoFont);
-        AddControl(window, L"STATIC", L"Left Alt + X", SS_NOPREFIX,
-            40, 145, 241, 31, ID_KEY_READOUT, keyFont);
-        AddControl(window, L"STATIC", L"INTERVAL", SS_NOPREFIX,
-            307, 128, 101, 16, ID_INTERVAL_LABEL, monoFont);
-        AddControl(window, L"STATIC", L"EVERY 10 MIN", SS_NOPREFIX,
-            307, 150, 101, 20, ID_INTERVAL, monoFont);
-        statusLabel = AddControl(window, L"STATIC", L"Ready. Activate to begin.", 0,
-            46, 213, 357, 20, 0, bodyFont);
-        activateButton = AddControl(window, L"BUTTON", L"Activate",
-            WS_TABSTOP | BS_OWNERDRAW, 22, 258, 190, 44, ID_ACTIVATE, buttonFont);
-        deactivateButton = AddControl(window, L"BUTTON", L"Deactivate",
-            WS_TABSTOP | BS_OWNERDRAW, 228, 258, 190, 44, ID_DEACTIVATE, buttonFont);
-        AddControl(window, L"STATIC", L"Deactivate stops and closes the app.", SS_NOPREFIX,
-            22, 314, 267, 16, ID_FOOTER, fineFont);
-        AddControl(window, L"STATIC", L"Fixed timer", SS_RIGHT | SS_NOPREFIX,
-            303, 314, 115, 16, ID_CREDIT, fineFont);
-        SetFocus(activateButton);
-        return 0;
+        return CreateControls(window) ? 0 : -1;
     case WM_COMMAND:
-        if (HIWORD(wParam) != BN_CLICKED) break;
-        if (LOWORD(wParam) == ID_ACTIVATE && !active) {
-            active = TRUE;
-            if (!SetTimer(window, TIMER_START, START_MS, NULL)) {
-                ShowFailure(L"Could not start timer. Try Activate again.");
-                return 0;
-            }
-            EnableWindow(activateButton, FALSE);
-            SetWindowTextW(window, APP_NAME L" - Active");
-            SetStatus(L"Active: first press in 10 seconds.");
-            SetFocus(deactivateButton);
-            ShowWindow(window, SW_MINIMIZE);
-            return 0;
-        }
-        if (LOWORD(wParam) == ID_DEACTIVATE) {
-            SendMessageW(window, WM_CLOSE, 0, 0);
-            return 0;
-        }
+        return Command(window, LOWORD(wParam), HIWORD(wParam));
+    case WM_ACTIVATEAPP:
+        if (!wParam && recording) FinishRecording(L"Recording cancelled. Your shortcut is unchanged.");
         break;
-    case WM_PAINT:
-        PaintInterface(window);
+    case WM_PAINT: {
+        PAINTSTRUCT paint;
+        HDC dc = BeginPaint(window, &paint);
+        PaintInterface(window, dc);
+        EndPaint(window, &paint);
+        return 0;
+    }
+    case WM_PRINTCLIENT:
+        PaintInterface(window, (HDC)wParam);
         return 0;
     case WM_ERASEBKGND:
         return 1;
@@ -313,30 +418,31 @@ static LRESULT CALLBACK WindowProc(HWND window, UINT message,
         break;
     case WM_TIMER:
         if (!active) return 0;
-        if (wParam == TIMER_START) {
+        if (wParam == TIMER_START && starting) {
+            starting = FALSE;
             KillTimer(window, TIMER_START);
-            if (!SetTimer(window, TIMER_REPEAT, REPEAT_MS, NULL)) {
-                ShowFailure(L"Could not start repeat timer. Try Activate again.");
+            if (!SetTimer(window, TIMER_REPEAT, settings.seconds * 1000U, NULL)) {
+                ShowFailure(L"Could not start the repeat timer. Try again.");
                 return 0;
             }
             PressCombo();
-        } else if (wParam == TIMER_REPEAT) {
+        } else if (wParam == TIMER_REPEAT && !starting) {
             PressCombo();
         }
         return 0;
-    case WM_CTLCOLORSTATIC:
-        {
-            int id = GetDlgCtrlID((HWND)lParam);
-            BOOL inPanel = (HWND)lParam == statusLabel ||
-                (id >= ID_KEY_LABEL && id <= ID_INTERVAL);
-            COLORREF color = COLOR_TEXT;
-            if (id == ID_HEADER_TAG || id == ID_INTERVAL) color = COLOR_CYAN;
-            else if (id == ID_VERSION || id == ID_KEY_LABEL || id == ID_INTERVAL_LABEL ||
-                     id == ID_FOOTER || id == ID_CREDIT) color = COLOR_MUTED;
-            SetTextColor((HDC)wParam, color);
-            SetBkColor((HDC)wParam, inPanel ? COLOR_PANEL : COLOR_SPACE);
-            return (LRESULT)(inPanel ? panelBrush : background);
-        }
+    case WM_CTLCOLOREDIT:
+    case WM_CTLCOLORSTATIC: {
+        int id = GetDlgCtrlID((HWND)lParam);
+        BOOL inPanel = id >= ID_KEY_LABEL && id <= ID_UNIT;
+        BOOL badge = id == ID_VERSION;
+        COLORREF color = COLOR_TEXT;
+        if (id == ID_HEADER || id == ID_KEY_LABEL || id == ID_TIME_LABEL) color = COLOR_CYAN;
+        else if (id == ID_MUTED || id == ID_UNIT) color = COLOR_MUTED;
+        else if (badge) color = COLOR_SPACE;
+        SetTextColor((HDC)wParam, color);
+        SetBkColor((HDC)wParam, badge ? COLOR_CYAN : inPanel ? COLOR_PANEL : COLOR_SPACE);
+        return (LRESULT)(badge ? activateBrush : inPanel ? panelBrush : background);
+    }
     case WM_QUERYENDSESSION:
         return TRUE;
     case WM_ENDSESSION:
@@ -359,7 +465,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous,
 {
     HANDLE singleton;
     WNDCLASSEXW windowClass;
-    RECT bounds = {0, 0, 440, 332};
+    RECT bounds = {0, 0, 504, 435};
     MSG message;
     int result;
     DWORD windowStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN;
@@ -379,25 +485,28 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous,
     /* Use the shell's default identity so normal Explorer pins group correctly. */
     background = CreateSolidBrush(COLOR_SPACE);
     panelBrush = CreateSolidBrush(COLOR_PANEL);
-    activateBrush = CreateSolidBrush(RGB(13, 52, 78));
+    activateBrush = CreateSolidBrush(COLOR_CYAN);
     pressedBrush = CreateSolidBrush(RGB(19, 78, 111));
     disabledBrush = CreateSolidBrush(RGB(15, 25, 38));
     borderPen = CreatePen(PS_SOLID, 1, COLOR_BORDER);
     accentPen = CreatePen(PS_SOLID, 1, COLOR_CYAN);
-    mutedPen = CreatePen(PS_SOLID, 1, RGB(49, 107, 141));
+    mutedPen = CreatePen(PS_SOLID, 1, RGB(69, 108, 139));
     bodyFont = CreateFontW(-14, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    headingFont = CreateFontW(-26, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+    headingFont = CreateFontW(-30, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    monoFont = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    monoFont = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
+    chordFont = CreateFontW(-19, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+        CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     keyFont = CreateFontW(-24, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
-    fineFont = CreateFontW(-12, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+    fineFont = CreateFontW(-13, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
         CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
     buttonFont = CreateFontW(-15, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
@@ -419,7 +528,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous,
     windowClass.lpszClassName = APP_CLASS;
     if (!RegisterClassExW(&windowClass)) return 1;
     AdjustWindowRectEx(&bounds, windowStyle, FALSE, 0);
-    mainWindow = CreateWindowExW(0, APP_CLASS, APP_NAME, windowStyle,
+    mainWindow = CreateWindowExW(0, APP_CLASS, APP_NAME L" " APP_VERSION, windowStyle,
         CW_USEDEFAULT, CW_USEDEFAULT, bounds.right - bounds.left,
         bounds.bottom - bounds.top, NULL, NULL, instance, NULL);
     if (!mainWindow) return 1;
@@ -429,11 +538,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous,
 
     /* GetMessage sleeps until work arrives. No polling or inactive timer. */
     while ((result = GetMessageW(&message, NULL, 0, 0)) > 0) {
+        if (HandleRecording(message.message, message.wParam, message.lParam))
+            continue;
         if (message.message == WM_KEYDOWN && message.wParam == VK_ESCAPE) {
             SendMessageW(mainWindow, WM_CLOSE, 0, 0);
         } else if (message.message == WM_KEYDOWN && message.wParam == VK_RETURN) {
             HWND focused = GetFocus();
-            if (focused != activateButton && focused != deactivateButton)
+            if (focused != activateButton && focused != deactivateButton &&
+                focused != recordButton && focused != resetButton)
                 focused = active ? deactivateButton : activateButton;
             if (IsWindowEnabled(focused))
                 SendMessageW(focused, BM_CLICK, 0, 0);
@@ -448,6 +560,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previous,
     DeleteObject(headingFont);
     DeleteObject(monoFont);
     DeleteObject(keyFont);
+    DeleteObject(chordFont);
     DeleteObject(fineFont);
     DeleteObject(buttonFont);
     DeleteObject(background);

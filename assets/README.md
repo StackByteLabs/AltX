@@ -1,17 +1,21 @@
-# Windows resources for AltX v1.1.2
+# AltX Anti-AFK Windows resources
 
-The x64 COFF object `AltXTimer.o` embeds the original blue icon in seven sizes, the application manifest and version information. The icon group, manifest and version information each use resource ID 1. File and product versions are `1.1.2.0`.
+Created by StackByteLabs. Copyright (c) 2026 StackByteLabs.
 
-The supplied object is ready to link with Windows TCC. The corresponding `.ico`, `.manifest`, `.rc` and `.res` files are included for other build tools. The icon preview is for visual inspection.
+`AltXTimer.o` is an x64 COFF object for linking with Windows TCC. It embeds:
 
-## Regeneration
+- Icon group ID 1 has 17 gold v2 icons, from 16 to 256 pixels.
+- Manifest ID 1 with ordinary user privileges, Common Controls v6 and DPI awareness.
+- Version information ID 1 for AltX Anti-AFK, with file and product version `2.0.0.0` and StackByteLabs attribution.
 
-Use Python 3 and Pillow on Windows with the Segoe UI Bold font installed. Run the following from the source directory.
+The matching `.ico`, `.manifest`, `.rc` and `.res` files are included. Windows TCC requires the COFF `.o` file; it does not accept the raw `.res` format. Conventional Microsoft RC or MinGW windres builds can use `AltXTimer.rc`.
+
+To regenerate these files on Windows, use Python 3, then run:
 
 ```powershell
 python .\assets\generate-assets.py
 ```
 
-The script draws the 16, 24, 32, 48, 64, 128 and 256 pixel icons, regenerates the resource files beside the script and checks their structure. Running the app or linking the supplied object requires neither Python nor Pillow.
+The script reads the supplied gold AltXTimer.ico and packs its native sizes into the resource files. The build uses the included COFF object. The preview is for visual reference only.
 
-Copyright (c) 2026 StackByteLabs. See the [third-party notices](../THIRD_PARTY_NOTICES.txt).
+The resource layout follows Microsoft's [Win32 resource format](https://learn.microsoft.com/en-us/windows/win32/menurc/resource-file-formats), [PE/COFF specification](https://learn.microsoft.com/en-us/windows/win32/debug/pe-format), and [VERSIONINFO documentation](https://learn.microsoft.com/en-us/windows/win32/menurc/versioninfo-resource).

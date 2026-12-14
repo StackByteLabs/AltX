@@ -1,5 +1,6 @@
 /build/
 /dist/
+AltX-v2.ini
 *.exe
 *.pdb
 *.ilk

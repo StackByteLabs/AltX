@@ -12,7 +12,9 @@ New-Item -ItemType Directory -Force -Path (Split-Path $outputFullPath -Parent) |
 & $compilerPath '-Wall' '-Wl,-subsystem=gui' (Join-Path $repoRootPath 'src\AltXTimer.c') (Join-Path $repoRootPath 'assets\AltXTimer.o') '-luser32' '-lgdi32' '-o' $outputFullPath
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 $versionInfo = [Diagnostics.FileVersionInfo]::GetVersionInfo($outputFullPath)
-if ($versionInfo.CompanyName -ne 'StackByteLabs' -or $versionInfo.FileVersion -ne '1.1.2.0' -or $versionInfo.ProductName -ne 'AltX Anti-AFK') {
+$expectedVersion = '2.0.0.0'
+if ($versionInfo.CompanyName -ne 'StackByteLabs' -or $versionInfo.ProductName -ne 'AltX Anti-AFK' -or
+    $versionInfo.FileVersion -ne $expectedVersion -or $versionInfo.ProductVersion -ne $expectedVersion) {
     throw 'Unexpected public release version or author metadata.'
 }
 Write-Output "Built $outputFullPath"

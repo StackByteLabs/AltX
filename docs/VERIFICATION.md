@@ -1,21 +1,29 @@
-# AltX v1.1.2 verification
+# Verifying AltX v2
 
-The Windows integration test compiles the timer source into a hidden test window. It substitutes test functions for keyboard injection, focus and window display calls. The test records the key events in memory. It sends no shortcuts to other applications.
+The v2 tests run on Windows with a hidden window. They intercept keyboard output, focus changes and window activation. They use the actual AltX controls, message handler and Windows timers. The test does not send shortcuts to Star Citizen or any other application.
 
-## Full timing check
+## Reproduce the tests
 
-Use Tiny C Compiler 0.9.27 for Windows x64. Run this command in the extracted source folder and substitute your compiler location.
+Use Tiny C Compiler 0.9.27 for Windows x64. Adjust the compiler path as needed.
 
 ```powershell
 .\scripts\Test.ps1 -TccPath 'C:\Tools\tcc\tcc.exe'
 ```
 
-The timer runs for 10 seconds before the first press and another 600 seconds before the second. The test reports both elapsed times and expects zero failures. Ordinary Windows scheduling delays can affect the measurements.
+The standard run checks the ten-second startup delay followed by a one-second repeat. Use `-FiveMinutes` to time the Shift + Ctrl + A example, `-TenMinutes` for the original 600-second interval or `-StartupOnly` to stop after the first press. A passing run reports zero failures.
 
-The test checks the order of the four events, from Left Alt down and X down through X up and Left Alt up. It checks scan codes, release flags, incomplete input batches, failed cleanup, late timer events and shutdown.
+## What the tests check
 
-## Short check
+- Fresh settings, strict interval limits and portable settings round trips. Malformed or repeated keys cannot arm an invalid configuration.
+- One to three keys, cancellation, auto-repeat suppression and a rejected fourth key. Left and right modifiers, navigation keys, numpad keys and extended Enter have distinct input descriptors.
+- Setting **00:05:00** requests a **300,000 ms** Windows repeat timer. **Shift + Ctrl + A** produces Shift down, Ctrl down, A down, A up, Ctrl up and Shift up.
+- A missed focus check or a held key skips the press. A partial batch releases only the remaining keys in reverse order. A failed cleanup stops the timer and shows a manual release instruction.
+- Duplicate or stale timer messages cannot send an extra first press or type after shutdown.
 
-Add `-StartupOnly` to test the 10-second startup, key events, cleanup and shutdown without waiting for the repeat interval.
+## Scope
 
-These tests cover local timer and input construction behavior. They do not measure gameplay, confirm that any application accepts the shortcut or establish that a service permits automation.
+This release was built for Windows x64. The integration harness intercepts all keyboard output and uses controlled foreground checks.
+
+These checks do not establish that the game accepts a shortcut, performs a particular action or prevents a timeout. No live in-game v2 test was performed. [Earlier v1 testing](https://github.com/StackByteLabs/AltX/blob/v1.1.2/docs/VERIFICATION.md) applies to that version only.
+
+The executable is unsigned. Compare both downloaded ZIP files with SHA256SUMS.txt to check integrity.

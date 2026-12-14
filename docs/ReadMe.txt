@@ -1,38 +1,37 @@
-AltX v1.1.2
-StackByteLabs | Fixed keyboard timer for Windows x64
+AltX Anti-AFK v2
+Windows 10 and 11, 64-bit | StackByteLabs
 
-Left Alt + X after 10 seconds, then every 10 minutes.
-
-Star Citizen account risk
--------------------------
-Section IV of the RSI Terms of Service prohibits using or distributing
-automation and macro software in connection with RSI services. Using AltX
-in Star Citizen could result in suspension or loss of account access.
-Use it only where automation is permitted. The release tests do not
-establish game compatibility or protection against an inactivity timeout.
-
+RSI's Rules of Conduct, section IV, prohibit using or distributing macro
+software. Automated input can put your account at risk. AltX has no CIG
+approval. Use it only where permitted.
 https://robertsspaceindustries.com/en/tos
 
-Start and stop
---------------
-1. Extract the ZIP and open AltXTimer.exe. The timer starts stopped.
-2. Click Activate. AltX minimizes. Focus your intended application
-   within 10 seconds and keep it in focus.
-3. AltX presses and releases Left Alt + X after 10 seconds and then
-   every 10 minutes. These settings are fixed.
-4. Restore AltX from the taskbar and click Deactivate to stop and exit.
-   Closing its window or pressing Esc in AltX also stops it.
+1. Extract the ZIP and open AltXTimer.exe. It starts stopped.
+2. Click Record keys. Hold one, two or three keys together, then release.
+   Press modifiers first. Esc cancels recording.
+3. Enter hours (00 to 99), minutes (00 to 59) and seconds (00 to 59).
+   The shortest interval is one second.
+4. Activate saves the settings in AltX-v2.ini and minimizes the window.
+   The first press is due after 10 seconds, then at your chosen interval.
+   A read-only folder allows a single session without saving.
+5. Restore AltX from the taskbar and click Deactivate to stop and exit.
+   The window close button and Esc outside recording also exit.
 
-Any foreground application can receive the shortcut. Version 1.1.2
-does not check the application's name. Stop the timer before switching
-tasks. AltX skips a press if its own window has focus or if you are
-holding Alt, Ctrl, Shift, a Windows key or X.
+For a five-minute salute, first assign Salute to a shortcut in the game.
+Record that shortcut, for example Shift + Ctrl + A, and enter 00:05:00.
+Restore defaults returns to Left Alt + X every ten minutes.
 
-Only one AltX window runs at a time. Close it before switching versions.
+Star Citizen needs keyboard focus. v2 skips a press when it cannot identify
+StarCitizen.exe in the foreground or if a modifier or recorded key is held.
+Missed presses do not queue. Deactivate before switching tasks. Input can
+reach an in-game menu, chat or another window if focus changes. Avoid system
+shortcuts. Some keys and combinations are unavailable.
 
-Release files
--------------
-The executable is unsigned. Find the source and SHA-256 checksums at
+The app is unsigned. v2 was tested with keyboard output intercepted.
+It has not been verified in live gameplay.
+
+Prefer the original fixed ten-minute timer? Get v1.1.2 here.
 https://github.com/StackByteLabs/AltX/releases/tag/v1.1.2
 
-Copyright (c) 2026 StackByteLabs. See LICENSE.txt and THIRD_PARTY_NOTICES.txt.
+Keep the versions in separate folders and run only one at a time.
+https://github.com/StackByteLabs/AltX

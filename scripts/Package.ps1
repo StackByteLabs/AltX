@@ -14,7 +14,7 @@ $portablePath = Join-Path $packageWorkPath 'portable'
 $sourcePath = Join-Path $packageWorkPath 'source'
 New-Item -ItemType Directory -Force -Path $portablePath, $sourcePath | Out-Null
 Copy-Item -LiteralPath (Join-Path $repoRootPath 'dist\AltXTimer.exe') -Destination $portablePath
-Copy-Item -LiteralPath (Join-Path $repoRootPath 'docs\ReadMe.txt') -Destination (Join-Path $portablePath 'ReadMe.txt')
+Copy-Item -LiteralPath (Join-Path $repoRootPath 'docs\ReadMe.txt') -Destination $portablePath
 Copy-Item -LiteralPath (Join-Path $repoRootPath 'LICENSE') -Destination (Join-Path $portablePath 'LICENSE.txt')
 Copy-Item -LiteralPath (Join-Path $repoRootPath 'THIRD_PARTY_NOTICES.txt') -Destination $portablePath
 
